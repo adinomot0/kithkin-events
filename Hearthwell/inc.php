@@ -118,13 +118,13 @@ function head($title, $admin = false, $current = '')
         </aside>
 <?php else: ?>
     <header class="top">
-        <a class="brand" href="index.php"><?= e(APP_NAME) ?></a>
-        <nav>
-            <a href="index.php">Events</a>
-            <a href="ticket.php">My booking</a>
-            <a class="btn sm" href="admin.php">Organizer</a>
-        </nav>
-    </header>
+    <a class="brand" href="index.php"><?= e(APP_NAME) ?></a>
+    <nav class="nav-center">
+        <a href="index.php">Events</a>
+        <a href="ticket.php">My booking</a>
+    </nav>
+    <a class="btn sm" href="admin.php">Organizer</a>
+</header>
 <?php endif; ?>
 
 <main id="main" class="wrap">
