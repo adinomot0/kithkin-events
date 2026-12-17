@@ -121,8 +121,10 @@ function head($title, $admin = false, $current = '')
     <header class="top">
     <a class="brand" href="index.php"><?= e(APP_NAME) ?></a>
     <nav class="nav-center">
+        <a href="index.php#home">Home</a>
         <a href="index.php#events">Events</a>
         <a href="ticket.php">My booking</a>
+        <a href="#contact">Contacts</a>
     </nav>
     <a class="btn sm" href="admin.php">Organizer</a>
 </header>
@@ -141,7 +143,7 @@ function foot()
         echo '</div>';
     }
 
-    echo '<footer>
+    echo '<footer id="contact">
     <div class="foot">
         <div>
             <a class="brand" href="index.php">' . e(APP_NAME) . '</a>

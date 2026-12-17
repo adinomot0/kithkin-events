@@ -7,7 +7,7 @@ $events   = events_public($text, $category);
 
 head('Events');
 ?>
-<section class="welcome">
+<section class="welcome" id="home">
     <div class="welcome-text">
         <h1>Gatherings worth showing up for.</h1>
         <p style="max-width: 55ch; color: #f7f7f7;">Discover and register for events that bring people together. From workshops to meetups, find your next experience here.</p>

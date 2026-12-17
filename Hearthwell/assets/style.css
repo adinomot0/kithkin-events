@@ -709,3 +709,11 @@ footer{text-align:center;color:#5e6b66;padding:30px}
 
 */
 
+
+/* Small screens: menu moves to its own row under the brand */
+@media (max-width: 640px) {
+  .top { grid-template-columns: 1fr auto; row-gap: 10px; padding: 12px 18px; border-radius: 24px; }
+  .top .nav-center { grid-row: 2; grid-column: 1 / -1; flex-wrap: wrap; gap: 8px 18px; }
+  .welcome { padding-top: 150px; }
+  #events { scroll-margin-top: 130px; }
+}
