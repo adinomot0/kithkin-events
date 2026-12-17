@@ -62,89 +62,6 @@ SELECT (SELECT COUNT(*) FROM dbo.events WHERE status='published' AND [date]>=CAS
        (SELECT COUNT(*) FROM dbo.registrations WHERE cancelled=0) AS guests,
        (SELECT COUNT(*) FROM dbo.users) AS organizers;
 GO
-/* ---------- STORED PROCEDURES ---------- */
--- Upcoming published events, optional text search and category filter.
-CREATE PROCEDURE dbo.sp_events_public @search NVARCHAR(100)='',@category NVARCHAR(60)=''
-AS BEGIN SET NOCOUNT ON;
- SELECT * FROM dbo.vw_event_seats
- WHERE status='published' AND [date]>=CAST(GETDATE() AS DATE)
-   AND (@search='' OR title LIKE '%'+@search+'%' OR location LIKE '%'+@search+'%' OR host LIKE '%'+@search+'%')
-   AND (@category='' OR category=@category)
- ORDER BY [date],[start];
-END
-GO
--- Create (@id=0) or update an event. Creates the category if it does not exist yet.
-CREATE PROCEDURE dbo.sp_event_save @id INT,@title NVARCHAR(200),@category NVARCHAR(60),@description NVARCHAR(MAX),@date DATE,@start TIME(0),@end TIME(0),@location NVARCHAR(200),@capacity INT,@host NVARCHAR(100),@status NVARCHAR(20)
-AS BEGIN SET NOCOUNT ON; SET XACT_ABORT ON;
- DECLARE @cat INT=(SELECT id FROM dbo.categories WHERE name=@category);
- IF @cat IS NULL BEGIN INSERT dbo.categories(name) VALUES(@category); SET @cat=SCOPE_IDENTITY(); END
- IF @id=0
-  INSERT dbo.events(title,category_id,description,[date],[start],[end],location,capacity,host,status)
-  VALUES(@title,@cat,@description,@date,@start,@end,@location,@capacity,@host,@status);
- ELSE
-  UPDATE dbo.events SET title=@title,category_id=@cat,description=@description,[date]=@date,[start]=@start,[end]=@end,
-         location=@location,capacity=@capacity,host=@host,status=@status WHERE id=@id;
-END
-GO
--- Register a guest inside one transaction. Returns one row: status (OK|DUPLICATE|FULL|NOT_FOUND) and code.
-CREATE PROCEDURE dbo.sp_register @event_id INT,@name NVARCHAR(100),@email NVARCHAR(255),@phone NVARCHAR(40),@code NVARCHAR(20)
-AS BEGIN SET NOCOUNT ON; SET XACT_ABORT ON;
- BEGIN TRAN;
- DECLARE @cap INT,@taken INT,@rid INT,@cancelled BIT,@existing NVARCHAR(20);
- SELECT @cap=capacity FROM dbo.events WITH(UPDLOCK,HOLDLOCK) WHERE id=@event_id AND status='published'; -- lock stops two people taking the last seat
- IF @cap IS NULL BEGIN ROLLBACK; SELECT 'NOT_FOUND' AS status,CAST(NULL AS NVARCHAR(20)) AS code; RETURN; END
- SELECT @rid=id,@cancelled=cancelled,@existing=code FROM dbo.registrations WHERE event_id=@event_id AND email=@email;
- IF @rid IS NOT NULL AND @cancelled=0 BEGIN COMMIT; SELECT 'DUPLICATE' AS status,@existing AS code; RETURN; END
- SELECT @taken=COUNT(*) FROM dbo.registrations WHERE event_id=@event_id AND cancelled=0;
- IF @taken>=@cap BEGIN COMMIT; SELECT 'FULL' AS status,CAST(NULL AS NVARCHAR(20)) AS code; RETURN; END
- IF @rid IS NULL INSERT dbo.registrations(event_id,name,email,phone,code) VALUES(@event_id,@name,@email,@phone,@code);
- ELSE UPDATE dbo.registrations SET cancelled=0,code=@code,name=@name,phone=@phone,created=SYSDATETIME() WHERE id=@rid;
- COMMIT; SELECT 'OK' AS status,@code AS code;
-END
-GO
--- Guest cancels with their own ticket code (soft delete keeps history).
-CREATE PROCEDURE dbo.sp_cancel_registration @code NVARCHAR(20),@event_id INT
-AS BEGIN SET NOCOUNT ON; UPDATE dbo.registrations SET cancelled=1 WHERE code=@code AND event_id=@event_id; END
-GO
--- Organizer removes a guest by registration id (soft delete).
-CREATE PROCEDURE dbo.sp_remove_guest @id INT
-AS BEGIN SET NOCOUNT ON; UPDATE dbo.registrations SET cancelled=1 WHERE id=@id; END
-GO
--- Guest roster, optional event filter (0 = all) and search on name, email or code.
-CREATE PROCEDURE dbo.sp_guests @event_id INT=0,@search NVARCHAR(100)=''
-AS BEGIN SET NOCOUNT ON;
- SELECT * FROM dbo.vw_guests
- WHERE (@event_id=0 OR event_id=@event_id)
-   AND (@search='' OR name LIKE '%'+@search+'%' OR email LIKE '%'+@search+'%' OR code LIKE '%'+@search+'%')
- ORDER BY created DESC;
-END
-GO
-CREATE PROCEDURE dbo.sp_user_get @email NVARCHAR(255)
-AS BEGIN SET NOCOUNT ON; SELECT id,name,email,hash FROM dbo.users WHERE email=@email; END
-GO
-CREATE PROCEDURE dbo.sp_user_create @name NVARCHAR(100),@email NVARCHAR(255),@hash NVARCHAR(255)
-AS BEGIN SET NOCOUNT ON; INSERT dbo.users(name,email,hash) VALUES(@name,@email,@hash); END
-GO
--- Single event by id. @public=1 hides drafts (used by the public site).
-CREATE OR ALTER PROCEDURE dbo.sp_event_get @id INT,@public BIT=0
-AS BEGIN SET NOCOUNT ON; SELECT * FROM dbo.vw_event_seats WHERE id=@id AND (@public=0 OR status='published'); END
-GO
--- All events (organizer list), newest first.
-CREATE OR ALTER PROCEDURE dbo.sp_events_all
-AS BEGIN SET NOCOUNT ON; SELECT * FROM dbo.vw_event_seats ORDER BY [date] DESC; END
-GO
--- Number of active registrations for one event.
-CREATE OR ALTER PROCEDURE dbo.sp_seats_taken @id INT
-AS BEGIN SET NOCOUNT ON; SELECT taken FROM dbo.vw_event_seats WHERE id=@id; END
-GO
--- Find an active registration by ticket code (ticket page).
-CREATE OR ALTER PROCEDURE dbo.sp_reg_by_code @code NVARCHAR(20),@event_id INT
-AS BEGIN SET NOCOUNT ON; SELECT * FROM dbo.vw_guests WHERE code=@code AND event_id=@event_id; END
-GO
--- Dashboard numbers (also used by the app to check the database is set up).
-CREATE OR ALTER PROCEDURE dbo.sp_stats
-AS BEGIN SET NOCOUNT ON; SELECT * FROM dbo.vw_stats; END
-GO
 /* ---------- RELATIONSHIP UPGRADE: organizer link + audit log + triggers ---------- */
 IF COL_LENGTH('dbo.events','organizer_id') IS NULL
  ALTER TABLE dbo.events ADD organizer_id INT NULL CONSTRAINT fk_events_organizer REFERENCES dbo.users(id) ON DELETE SET NULL;
@@ -167,19 +84,6 @@ JOIN dbo.categories c ON c.id=e.category_id
 LEFT JOIN dbo.users u ON u.id=e.organizer_id
 CROSS APPLY(SELECT COUNT(*) AS taken FROM dbo.registrations r WHERE r.event_id=e.id AND r.cancelled=0) t;
 GO
--- Create (@id=0) or update an event. New events record the organizer; edits never overwrite an existing organizer.
-CREATE OR ALTER PROCEDURE dbo.sp_event_save @id INT,@title NVARCHAR(200),@category NVARCHAR(60),@description NVARCHAR(MAX),@date DATE,@start TIME(0),@end TIME(0),@location NVARCHAR(200),@capacity INT,@host NVARCHAR(100),@status NVARCHAR(20),@organizer_id INT=NULL
-AS BEGIN SET NOCOUNT ON; SET XACT_ABORT ON;
- DECLARE @cat INT=(SELECT id FROM dbo.categories WHERE name=@category);
- IF @cat IS NULL BEGIN INSERT dbo.categories(name) VALUES(@category); SET @cat=SCOPE_IDENTITY(); END
- IF @id=0
-  INSERT dbo.events(title,category_id,description,[date],[start],[end],location,capacity,host,status,organizer_id)
-  VALUES(@title,@cat,@description,@date,@start,@end,@location,@capacity,@host,@status,@organizer_id);
- ELSE
-  UPDATE dbo.events SET title=@title,category_id=@cat,description=@description,[date]=@date,[start]=@start,[end]=@end,
-         location=@location,capacity=@capacity,host=@host,status=@status,organizer_id=COALESCE(organizer_id,@organizer_id) WHERE id=@id;
-END
-GO
 -- TRIGGER: writes one audit row for every insert, update or delete on events.
 CREATE OR ALTER TRIGGER dbo.trg_events_audit ON dbo.events AFTER INSERT,UPDATE,DELETE
 AS BEGIN SET NOCOUNT ON;
@@ -201,17 +105,346 @@ AS BEGIN SET NOCOUNT ON;
  FROM inserted i FULL OUTER JOIN deleted d ON i.id=d.id;
 END
 GO
--- Latest audit entries (default 50).
-CREATE OR ALTER PROCEDURE dbo.sp_audit_log @top INT=50
-AS BEGIN SET NOCOUNT ON; SELECT TOP(@top) * FROM dbo.audit_log ORDER BY id DESC; END
+/* ---------- STORED PROCEDURES ---------- */
+/* ===================== A. EVENTS ===================== */
+
+-- 1. Public list: upcoming published events, with optional search and category.
+CREATE OR ALTER PROCEDURE dbo.sp_events_public
+    @search   NVARCHAR(100) = '',
+    @category NVARCHAR(60)  = ''
+AS
+BEGIN
+    SET NOCOUNT ON;   -- hides the "rows affected" messages
+
+    SELECT *
+    FROM dbo.vw_event_seats
+    WHERE status = 'published'
+      AND [date] >= CAST(GETDATE() AS DATE)
+      AND (@search = ''
+           OR title    LIKE '%' + @search + '%'
+           OR location LIKE '%' + @search + '%'
+           OR host     LIKE '%' + @search + '%')
+      AND (@category = '' OR category = @category)
+    ORDER BY [date], [start];
+END
 GO
--- List of category names for the event form and the public filter.
+
+-- 2. One event by id. @public = 1 hides drafts.
+CREATE OR ALTER PROCEDURE dbo.sp_event_get
+    @id     INT,
+    @public BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT *
+    FROM dbo.vw_event_seats
+    WHERE id = @id
+      AND (@public = 0 OR status = 'published');
+END
+GO
+
+-- 3. All events for the organizer, latest event date first.
+CREATE OR ALTER PROCEDURE dbo.sp_events_all
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT *
+    FROM dbo.vw_event_seats
+    ORDER BY [date] DESC;
+END
+GO
+
+-- 4. Create (@id = 0) or update an event.
+CREATE OR ALTER PROCEDURE dbo.sp_event_save
+    @id           INT,
+    @title        NVARCHAR(200),
+    @category     NVARCHAR(60),
+    @description  NVARCHAR(MAX),
+    @date         DATE,
+    @start        TIME(0),
+    @end          TIME(0),
+    @location     NVARCHAR(200),
+    @capacity     INT,
+    @host         NVARCHAR(100),
+    @status       NVARCHAR(20),
+    @organizer_id INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;   -- a run-time error rolls back an open transaction
+
+    -- Step 1: find the category; create it if it is new.
+    DECLARE @cat INT = (SELECT id FROM dbo.categories WHERE name = @category);
+
+    IF @cat IS NULL
+    BEGIN
+        INSERT dbo.categories (name) VALUES (@category);
+        SET @cat = SCOPE_IDENTITY();   -- id just generated
+    END
+
+    -- Step 2: insert or update.
+    IF @id = 0
+        INSERT dbo.events
+            (title, category_id, description, [date], [start], [end],
+             location, capacity, host, status, organizer_id)
+        VALUES
+            (@title, @cat, @description, @date, @start, @end,
+             @location, @capacity, @host, @status, @organizer_id);
+    ELSE
+        UPDATE dbo.events
+        SET title        = @title,
+            category_id  = @cat,
+            description  = @description,
+            [date]       = @date,
+            [start]      = @start,
+            [end]        = @end,
+            location     = @location,
+            capacity     = @capacity,
+            host         = @host,
+            status       = @status,
+            organizer_id = COALESCE(organizer_id, @organizer_id)  -- keep existing owner
+        WHERE id = @id;
+END
+GO
+
+-- 5. List of category names.
 CREATE OR ALTER PROCEDURE dbo.sp_categories
-AS BEGIN SET NOCOUNT ON; SELECT name FROM dbo.categories ORDER BY id; END
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT name
+    FROM dbo.categories
+    ORDER BY id;
+END
 GO
--- Find an active booking from its ticket code AND the email it was booked with.
-CREATE OR ALTER PROCEDURE dbo.sp_booking_find @code NVARCHAR(20),@email NVARCHAR(255)
-AS BEGIN SET NOCOUNT ON; SELECT * FROM dbo.vw_guests WHERE code=@code AND email=@email; END
+
+/* ===================== B. REGISTRATIONS ===================== */
+
+-- 6. Register a guest. Returns status (OK, DUPLICATE, FULL, NOT_FOUND) and code.
+CREATE OR ALTER PROCEDURE dbo.sp_register
+    @event_id INT,
+    @name     NVARCHAR(100),
+    @email    NVARCHAR(255),
+    @phone    NVARCHAR(40),
+    @code     NVARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    BEGIN TRAN;
+
+    DECLARE @cap       INT,
+            @taken     INT,
+            @rid       INT,
+            @cancelled BIT,
+            @existing  NVARCHAR(20);
+
+    -- Step 1: get capacity and LOCK the event,
+    -- so two people cannot take the last seat.
+    SELECT @cap = capacity
+    FROM dbo.events WITH (UPDLOCK, HOLDLOCK)
+    WHERE id = @event_id
+      AND status = 'published';
+
+    IF @cap IS NULL
+    BEGIN
+        ROLLBACK;
+        SELECT 'NOT_FOUND' AS status, CAST(NULL AS NVARCHAR(20)) AS code;
+        RETURN;
+    END
+
+    -- Step 2: has this email registered before?
+    SELECT @rid = id, @cancelled = cancelled, @existing = code
+    FROM dbo.registrations
+    WHERE event_id = @event_id
+      AND email = @email;
+
+    IF @rid IS NOT NULL AND @cancelled = 0
+    BEGIN
+        COMMIT;
+        SELECT 'DUPLICATE' AS status, @existing AS code;
+        RETURN;
+    END
+
+    -- Step 3: is the event full?
+    SELECT @taken = COUNT(*)
+    FROM dbo.registrations
+    WHERE event_id = @event_id
+      AND cancelled = 0;
+
+    IF @taken >= @cap
+    BEGIN
+        COMMIT;
+        SELECT 'FULL' AS status, CAST(NULL AS NVARCHAR(20)) AS code;
+        RETURN;
+    END
+
+    -- Step 4: new row, or reactivate a cancelled one.
+    IF @rid IS NULL
+        INSERT dbo.registrations (event_id, name, email, phone, code)
+        VALUES (@event_id, @name, @email, @phone, @code);
+    ELSE
+        UPDATE dbo.registrations
+        SET cancelled = 0,
+            code      = @code,
+            name      = @name,
+            phone     = @phone,
+            created   = SYSDATETIME()
+        WHERE id = @rid;
+
+    COMMIT;
+    SELECT 'OK' AS status, @code AS code;
+END
+GO
+
+-- 7. Guest cancels using ticket code (soft delete: row is kept).
+CREATE OR ALTER PROCEDURE dbo.sp_cancel_registration
+    @code     NVARCHAR(20),
+    @event_id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    UPDATE dbo.registrations
+    SET cancelled = 1
+    WHERE code = @code
+      AND event_id = @event_id;
+END
+GO
+
+-- 8. Organizer removes a guest (also a soft delete).
+CREATE OR ALTER PROCEDURE dbo.sp_remove_guest
+    @id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    UPDATE dbo.registrations
+    SET cancelled = 1
+    WHERE id = @id;
+END
+GO
+
+-- 9. Number of active registrations for one event.
+CREATE OR ALTER PROCEDURE dbo.sp_seats_taken
+    @id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT taken
+    FROM dbo.vw_event_seats
+    WHERE id = @id;
+END
+GO
+
+/* ===================== C. GUEST LOOKUPS ===================== */
+
+-- 10. Find an active registration by ticket code and event.
+CREATE OR ALTER PROCEDURE dbo.sp_reg_by_code
+    @code     NVARCHAR(20),
+    @event_id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT *
+    FROM dbo.vw_guests
+    WHERE code = @code
+      AND event_id = @event_id;
+END
+GO
+
+-- 11. Find an active booking by ticket code AND email.
+CREATE OR ALTER PROCEDURE dbo.sp_booking_find
+    @code  NVARCHAR(20),
+    @email NVARCHAR(255)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT *
+    FROM dbo.vw_guests
+    WHERE code = @code
+      AND email = @email;
+END
+GO
+
+/* ===================== D. ORGANIZERS ===================== */
+
+-- 12. Get an organizer account by email (used for login).
+CREATE OR ALTER PROCEDURE dbo.sp_user_get
+    @email NVARCHAR(255)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT id, name, email, hash   -- hash = hashed password
+    FROM dbo.users
+    WHERE email = @email;
+END
+GO
+
+-- 13. Create an organizer account.
+CREATE OR ALTER PROCEDURE dbo.sp_user_create
+    @name  NVARCHAR(100),
+    @email NVARCHAR(255),
+    @hash  NVARCHAR(255)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    INSERT dbo.users (name, email, hash)
+    VALUES (@name, @email, @hash);
+END
+GO
+
+/* ===================== E. REPORTS: GUEST LIST, DASHBOARD, LOG ===================== */
+
+-- 14. Guest list for organizers, newest first. @event_id = 0 means all events.
+CREATE OR ALTER PROCEDURE dbo.sp_guests
+    @event_id INT           = 0,
+    @search   NVARCHAR(100) = ''
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT *
+    FROM dbo.vw_guests
+    WHERE (@event_id = 0 OR event_id = @event_id)
+      AND (@search = ''
+           OR name  LIKE '%' + @search + '%'
+           OR email LIKE '%' + @search + '%'
+           OR code  LIKE '%' + @search + '%')
+    ORDER BY created DESC;
+END
+GO
+
+-- 15. Dashboard numbers.
+CREATE OR ALTER PROCEDURE dbo.sp_stats
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT *
+    FROM dbo.vw_stats;
+END
+GO
+
+-- 16. Latest audit log entries (rows are written by triggers).
+CREATE OR ALTER PROCEDURE dbo.sp_audit_log
+    @top INT = 50
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT TOP (@top) *
+    FROM dbo.audit_log
+    ORDER BY id DESC;
+END
 GO
 /* ---------- SAMPLE DATA ---------- */
 INSERT dbo.categories(name) VALUES('Ceramic Arts'),('Culinary'),('Outdoor'),('Printmaking & Paper'),('Mindful Living');
