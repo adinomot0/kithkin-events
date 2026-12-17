@@ -96,6 +96,7 @@ function head($title, $admin = false, $current = '')
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= e($title) ?> | <?= e(APP_NAME) ?></title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;1,500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="<?= e($css) ?>">
 <body class="<?= $admin ? 'adm' : 'pub' ?>">
 <a class="skip" href="#main">Skip to content</a>
@@ -120,7 +121,7 @@ function head($title, $admin = false, $current = '')
     <header class="top">
     <a class="brand" href="index.php"><?= e(APP_NAME) ?></a>
     <nav class="nav-center">
-        <a href="index.php">Events</a>
+        <a href="index.php#events">Events</a>
         <a href="ticket.php">My booking</a>
     </nav>
     <a class="btn sm" href="admin.php">Organizer</a>
@@ -140,5 +141,23 @@ function foot()
         echo '</div>';
     }
 
-    echo '<footer>© ' . date('Y') . ' ' . e(APP_NAME) . '</footer>';
+    echo '<footer>
+    <div class="foot">
+        <div>
+            <a class="brand" href="index.php">' . e(APP_NAME) . '</a>
+            <p>Gatherings worth showing up for.</p>
+        </div>
+        <div>
+            <h3>Explore</h3>
+            <a href="index.php#events">Events</a>
+            <a href="ticket.php">My booking</a>
+            <a href="admin.php">Organizer</a>
+        </div>
+        <div>
+            <h3>Contact</h3>
+            <p>Hearthwell27@gmail.com<br>Caloocan, Metro Manila</p>
+        </div>
+    </div>
+    <p class="copy">© ' . date('Y') . ' ' . e(APP_NAME) . '</p>
+</footer>';
 }
