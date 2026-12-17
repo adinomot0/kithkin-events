@@ -600,6 +600,72 @@ footer {
   }
 }
 
+/* Welcome hero */
+html { scroll-behavior: smooth; }
+body { overflow-x: clip; }
+.welcome {
+  margin: 0 calc(50% - 50vw);
+  min-height: calc(100vh - 110px);
+  display: flex;
+  align-items: center;
+  padding: 40px 7vw;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, .75) 30%, rgba(0, 0, 0, .15) 75%),
+    url("hero.jpg") right center / cover,
+    #1f3a14;
+}
+.welcome h1 {
+  color: #fff;
+  font-family: "Playfair Display", Georgia, serif;
+  font-weight: 600;
+  font-size: clamp(2.5rem, 5.5vw, 4.5rem);
+  line-height: 1.05;
+  margin: 0 0 28px;
+    -webkit-text-stroke: 2px #000;
+  paint-order: stroke fill;
+}
+.welcome-text { max-width: 850px; }
+.welcome-row { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+.welcome .btn { background: #111; border-radius: 6px; }
+.welcome p { color: #e4eedc; font-size: .9rem; max-width: 30ch; margin: 0; }
+#events { scroll-margin-top: 16px; }
+
+/* Header floats over the hero (home page only) */
+body:has(.welcome) .top {
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  z-index: 5;
+  background: rgba(15, 61, 51, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(8px);
+}
+body:has(.welcome) .wrap { padding-top: 0; }
+.welcome { min-height: 100vh; padding-top: 110px; }
+
+/* Header stays while scrolling */
+.top { position: sticky; top: 0; z-index: 5; }
+body:has(.welcome) .top {
+  position: fixed;
+  background: rgba(15, 61, 51, 0.85);
+}
+#events { scroll-margin-top: 100px; }
+
+/* Footer */
+footer { background: var(--green); color: #cfe0da; text-align: left; padding: 40px 24px 16px; }
+.foot { max-width: 1000px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px; }
+.foot .brand, .foot h3 { color: #fdf9f4; margin: 0 0 8px; }
+.foot h3 { font-size: 1rem; }
+.foot a:not(.brand) { display: block; color: #cfe0da; text-decoration: none; }
+.foot a:hover { text-decoration: underline; }
+.foot p { margin: 0; }
+footer .copy { max-width: 1000px; margin: 24px auto 0; padding-top: 14px; border-top: 1px solid #28574a; text-align: center; font-size: .85rem; }
+
+
+/* Public page background */
+body.pub { background: #ead9c3; }
+
 /* Hearthwell CSS 
 :root{--bg:#fbf3ea;--sand:#f3e6d5;--ink:#1d2b27;--green:#0f3d33;--clay:#c85f49;--clay2:#a8472f;--line:#e6d6c2;--r:14px}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'DM Sans',system-ui,sans-serif}
